@@ -1,0 +1,16 @@
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# Helm
+**/charts/*.tgz
+**/Chart.lock
+**/*.tgz
+
+# Local tooling
+.fleet/
+/tmp/
+*.log

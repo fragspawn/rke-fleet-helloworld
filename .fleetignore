@@ -1,0 +1,12 @@
+# Exclude non-deployable content from Fleet bundles
+.github/
+.git/
+.gitignore
+*.md
+LICENSE
+gitrepos/
+.DS_Store
+**/.helmignore
+**/ci/
+**/*_test.go
+**/testdata/

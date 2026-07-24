@@ -1,0 +1,199 @@
+# Fleet CI — validate Helm chart + Fleet bundle before merge.
+# GitOps CD is handled by Rancher Fleet watching this repository.
+name: Fleet CI
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "apps/hello-world/**"
+      - ".github/workflows/fleet-ci.yml"
+  pull_request:
+    paths:
+      - "apps/hello-world/**"
+      - ".github/workflows/fleet-ci.yml"
+  workflow_dispatch:
+
+env:
+  CHART_DIR: apps/hello-world
+  HELM_VERSION: v3.16.4
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-template:
+    name: Helm lint & template
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Helm dependency build
+        working-directory: ${{ env.CHART_DIR }}
+        run: |
+          if [ -f Chart.yaml ] && grep -q '^dependencies:' Chart.yaml; then
+            helm dependency build .
+          else
+            echo "No chart dependencies declared; skipping."
+          fi
+
+      - name: Helm lint
+        run: helm lint "${{ env.CHART_DIR }}" --strict
+
+      - name: Helm template (default values)
+        run: |
+          mkdir -p /tmp/render
+          helm template hello-world "${{ env.CHART_DIR }}" \
+            --namespace hello-world \
+            --debug \
+            > /tmp/render/default.yaml
+          echo "--- rendered default values ---"
+          wc -l /tmp/render/default.yaml
+
+      - name: Helm template (dev customization)
+        run: |
+          helm template hello-world "${{ env.CHART_DIR }}" \
+            --namespace hello-world \
+            --set replicaCount=1 \
+            --set message="Hello from DEV (RKE) via Fleet" \
+            > /tmp/render/dev.yaml
+
+      - name: Helm template (staging customization)
+        run: |
+          helm template hello-world "${{ env.CHART_DIR }}" \
+            --namespace hello-world \
+            --set replicaCount=2 \
+            --set message="Hello from STAGING (RKE) via Fleet" \
+            > /tmp/render/staging.yaml
+
+      - name: Helm template (prod customization)
+        run: |
+          helm template hello-world "${{ env.CHART_DIR }}" \
+            --namespace hello-world \
+            --set replicaCount=3 \
+            --set message="Hello from PROD (RKE) via Fleet" \
+            > /tmp/render/prod.yaml
+
+      - name: Upload rendered manifests
+        uses: actions/upload-artifact@v4
+        with:
+          name: helm-render
+          path: /tmp/render
+          if-no-files-found: error
+
+  kubeconform:
+    name: Schema validate manifests
+    runs-on: ubuntu-latest
+    needs: lint-and-template
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Install kubeconform
+        env:
+          KUBECONFORM_VERSION: v0.6.7
+        run: |
+          curl -sSL \
+            "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            | tar xz -C /usr/local/bin kubeconform
+          kubeconform -v
+
+      - name: Render and validate against Kubernetes schemas
+        run: |
+          # Validate against a recent stable API set used by RKE2
+          helm template hello-world "${{ env.CHART_DIR }}" \
+            --namespace hello-world \
+            | kubeconform \
+              -strict \
+              -summary \
+              -ignore-missing-schemas \
+              -kubernetes-version 1.28.0
+
+  fleet-bundle:
+    name: Fleet bundle sanity
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate fleet.yaml presence and structure
+        working-directory: ${{ env.CHART_DIR }}
+        run: |
+          set -euo pipefail
+          test -f fleet.yaml
+          test -f Chart.yaml
+          test -f values.yaml
+          test -d templates
+
+          # Minimal YAML key checks without requiring yq
+          grep -qE '^(defaultNamespace|namespace):' fleet.yaml
+          grep -qE '^helm:' fleet.yaml
+          grep -qE '^targetCustomizations:' fleet.yaml
+
+          echo "fleet.yaml structure OK"
+
+      - name: Ensure GitRepo manifest is valid YAML
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          try:
+              import yaml
+          except ImportError:
+              import subprocess
+              subprocess.check_call([sys.executable, "-m", "pip", "install", "pyyaml", "-q"])
+              import yaml
+
+          path = pathlib.Path("gitrepos/hello-world.yaml")
+          docs = list(yaml.safe_load_all(path.read_text()))
+          assert docs, "empty GitRepo manifest"
+          for doc in docs:
+              assert doc.get("kind") == "GitRepo", doc
+              assert doc["metadata"]["namespace"] in {"fleet-default", "fleet-local"}
+              assert "repo" in doc["spec"]
+              assert "paths" in doc["spec"] and doc["spec"]["paths"]
+          print("GitRepo manifest OK")
+          PY
+
+  # Optional: dry-run with fleet CLI when available (non-blocking if network blocked)
+  fleet-cli-dry-run:
+    name: Fleet apply dry-run
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install fleet CLI
+        env:
+          FLEET_VERSION: v0.11.3
+        run: |
+          curl -sSL \
+            "https://github.com/rancher/fleet/releases/download/${FLEET_VERSION}/fleet-linux-amd64" \
+            -o /usr/local/bin/fleet
+          chmod +x /usr/local/bin/fleet
+          fleet --version || true
+
+      - name: fleet apply --dry-run --commit
+        run: |
+          # Produces a Bundle YAML without contacting a cluster
+          fleet apply hello-world "${{ env.CHART_DIR }}" \
+            --namespace fleet-default \
+            --bundle-file /tmp/bundle.yaml \
+            --commit "${{ github.sha }}" \
+            || fleet apply hello-world "${{ env.CHART_DIR }}" \
+                 -o /tmp/bundle.yaml \
+                 --commit "${{ github.sha }}"
+
+          echo "--- bundle head ---"
+          head -n 40 /tmp/bundle.yaml || true

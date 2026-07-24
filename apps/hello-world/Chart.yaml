@@ -1,0 +1,17 @@
+apiVersion: v2
+name: hello-world
+description: A minimal Hello World Helm chart for RKE, delivered via Rancher Fleet GitOps
+type: application
+version: 0.1.0
+appVersion: "1.25"
+keywords:
+  - hello-world
+  - fleet
+  - rke
+  - gitops
+maintainers:
+  - name: platform
+    email: platform@example.com
+home: https://github.com/example/grok
+sources:
+  - https://github.com/example/grok

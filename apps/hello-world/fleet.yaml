@@ -1,0 +1,94 @@
+# Fleet bundle configuration for RKE / RKE2 downstream clusters.
+# Docs: https://fleet.rancher.io/ref-fleet-yaml
+#
+# Cluster labels expected on Fleet Cluster objects (fleet-default):
+#   env: dev | staging | prod
+#   provider: rke | rke2
+#
+# Label examples:
+#   kubectl -n fleet-default label cluster.fleet.cattle.io/<cluster> env=dev provider=rke2
+
+defaultNamespace: hello-world
+
+helm:
+  releaseName: hello-world
+  # Local chart in this directory (Chart.yaml present)
+  takeOwnership: true
+  # Wait for resources to become ready before marking Ready
+  timeoutSeconds: 300
+  values:
+    message: "Hello World from Fleet on RKE!"
+    replicaCount: 1
+    resources:
+      limits:
+        cpu: 100m
+        memory: 64Mi
+      requests:
+        cpu: 10m
+        memory: 32Mi
+
+# First matching customization wins.
+targetCustomizations:
+  - name: rke-dev
+    clusterSelector:
+      matchLabels:
+        env: dev
+    helm:
+      values:
+        replicaCount: 1
+        message: "Hello from DEV (RKE) via Fleet"
+        service:
+          type: ClusterIP
+
+  - name: rke-staging
+    clusterSelector:
+      matchLabels:
+        env: staging
+    helm:
+      values:
+        replicaCount: 2
+        message: "Hello from STAGING (RKE) via Fleet"
+        service:
+          type: ClusterIP
+        resources:
+          limits:
+            cpu: 200m
+            memory: 128Mi
+          requests:
+            cpu: 25m
+            memory: 64Mi
+
+  - name: rke-prod
+    clusterSelector:
+      matchLabels:
+        env: prod
+    helm:
+      values:
+        replicaCount: 3
+        message: "Hello from PROD (RKE) via Fleet"
+        # Prefer NodePort or an Ingress controller on bare-metal RKE;
+        # use LoadBalancer when a cloud / MetalLB provider is available.
+        service:
+          type: ClusterIP
+        resources:
+          limits:
+            cpu: 250m
+            memory: 128Mi
+          requests:
+            cpu: 50m
+            memory: 64Mi
+        affinity:
+          podAntiAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                podAffinityTerm:
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: hello-world
+                  topologyKey: kubernetes.io/hostname
+
+# Optional rollout controls for multi-cluster fleets
+# diff:
+#   comparePatches: []
+# rolloutStrategy:
+#   maxUnavailable: 25%

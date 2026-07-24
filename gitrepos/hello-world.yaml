@@ -1,0 +1,55 @@
+# GitRepo CR — apply this on the Rancher management cluster.
+# Workspace:
+#   fleet-local   → local/management cluster only
+#   fleet-default → downstream RKE / RKE2 clusters (typical)
+#
+#   kubectl apply -f gitrepos/hello-world.yaml
+#
+# Before applying, replace spec.repo with your remote URL and ensure
+# downstream clusters are labeled for targeting (see fleet.yaml).
+
+apiVersion: fleet.cattle.io/v1alpha1
+kind: GitRepo
+metadata:
+  name: hello-world
+  namespace: fleet-default
+  labels:
+    app.kubernetes.io/name: hello-world
+    app.kubernetes.io/part-of: fleet-gitops
+spec:
+  # REPLACE with your repository URL
+  repo: https://github.com/example/grok.git
+  branch: main
+
+  # Paths relative to the repo root that contain Fleet content
+  paths:
+    - apps/hello-world
+
+  # Prefer webhooks in production; polling is the default fallback
+  # clientSecretName: git-auth          # Secret with username/password or ssh-privatekey
+  # helmSecretName: helm-auth           # Only needed for private Helm repos
+  # pollingInterval: 60s
+
+  # Restrict which clusters receive this GitRepo's bundles.
+  # Leave empty to deploy to all clusters in the workspace that match
+  # targetCustomizations inside fleet.yaml.
+  targets:
+    - name: all-rke
+      clusterSelector:
+        matchExpressions:
+          - key: provider
+            operator: In
+            values:
+              - rke
+              - rke2
+          - key: env
+            operator: In
+            values:
+              - dev
+              - staging
+              - prod
+
+  # Keep history tidy
+  keepResources: false
+  correctDrift:
+    enabled: true
