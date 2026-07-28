@@ -18,7 +18,7 @@ metadata:
     app.kubernetes.io/part-of: fleet-gitops
 spec:
   # REPLACE with your repository URL
-  repo: https://github.com/example/grok.git
+  repo: https://github.com/fragspawn/rke-fleet-helloworld
   branch: main
 
   # Paths relative to the repo root that contain Fleet content
