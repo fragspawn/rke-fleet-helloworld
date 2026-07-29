@@ -35,6 +35,24 @@ Git push → Fleet CI (lint / template / schema) → merge to main
 - `kubectl` context pointing at the Rancher management cluster
 - Optional local tools: [Helm 3](https://helm.sh), [fleet CLI](https://github.com/rancher/fleet)
 
+## Downstream App Bundle mode (no GitRepo CRD required)
+
+If you deploy from **Rancher Fleet Continuous Delivery App Bundle** directly to a downstream RKE/RKE2 cluster, do not apply or include `gitrepos/hello-world.yaml`.
+
+Use only this bundle path:
+
+```text
+apps/hello-world
+```
+
+This path contains Helm chart resources only (`Deployment`, `Service`, `ConfigMap`, etc.) and does not require Fleet CRDs on the downstream cluster.
+
+Important:
+
+- `gitrepos/hello-world.yaml` is a management-cluster object (`kind: GitRepo`).
+- Applying or packaging that file for downstream deployment will fail with: `no matches for kind "GitRepo"`.
+- If your App Bundle UI asks for a repo path, select `apps/hello-world` (not repo root).
+
 ## 1. Label target clusters
 
 Fleet selects clusters by labels on `clusters.fleet.cattle.io` in `fleet-default`:

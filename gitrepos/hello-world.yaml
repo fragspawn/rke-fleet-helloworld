@@ -1,4 +1,6 @@
 # GitRepo CR — apply this on the Rancher management cluster.
+# Do NOT include this file in downstream App Bundle deployments.
+# For downstream App Bundle mode, use path: apps/hello-world only.
 # Workspace:
 #   fleet-local   → local/management cluster only
 #   fleet-default → downstream RKE / RKE2 clusters (typical)
